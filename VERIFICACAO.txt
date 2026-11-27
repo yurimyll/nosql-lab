@@ -1,0 +1,33 @@
+VERIFICAÇÃO DA ENTREGA
+
+Ambiente utilizado: Python 3.14, MongoDB 8.0.16 em replica set local,
+PyMongo 4.20.2, python-dotenv 1.2.4 e pytest 9.2.0.
+
+Resultado dos testes de integração:
+8 passed in 2.60s
+
+Cobertura verificada com banco real:
+- Carga de 30 cursos, 5 categorias, 10 alunos e 30 matrículas.
+- Repetição da carga sem duplicação, preservando edições e vagas.
+- Rejeição de preço negativo pelo servidor, código 121.
+- Validação de campos e índices únicos de e-mail e aluno/curso.
+- Filtros de busca e projeção sem módulos.
+- Inclusão ordenada de módulos e rejeição de ordem repetida.
+- Reserva de vaga, referências e rejeição de matrícula duplicada.
+- Progresso, conclusão, avaliação e regressão de progresso.
+- Remoção em cascata com devolução de vagas.
+- Três relatórios, inclusive cursos sem matrícula/avaliação.
+- Quatro inscrições concorrentes disputando uma única vaga: apenas uma aceita.
+
+Demonstração adicional pela linha de comando:
+- Executado python -m mongo_cursos.seed duas vezes: 30/10/30 e depois 0/0/0.
+- Executado o menu com busca, listagem de alunos e matrículas, nova matrícula,
+  progresso 100, avaliação, três relatórios, adição de módulo, demonstração
+  de preço negativo e remoção de aluno.
+- Todas as operações esperadas foram confirmadas.
+
+Os bancos temporários de teste e demonstração foram removidos ao terminar.
+O Compose foi fornecido para reproduzir um replica set local; nesta verificação
+foi utilizado o binário MongoDB diretamente, sem executar o Docker Compose.
+Não foi configurado um cluster Atlas. A verificação descrita foi feita localmente,
+antes da publicação dos arquivos no GitHub.
