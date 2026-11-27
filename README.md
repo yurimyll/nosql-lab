@@ -1,69 +1,55 @@
-# Aprenda+ | Catálogo de cursos com MongoDB
+# Aprenda+ - Catálogo de cursos
 
-Projeto da atividade de MongoDB. O pacote `mongo_cursos` implementa conexão,
-modelagem, validação, carga inicial, CRUD, matrícula, avaliação, relatórios e menu.
-Os nomes e e-mails da carga são fictícios.
+Atividade de MongoDB desenvolvida em Python, com cadastro de cursos, alunos e matrículas.
 
-## 1. Como executar
+## Como executar
 
-Requisitos: Python 3.10 ou superior; MongoDB com suporte a transações
-(replica set, como o MongoDB Atlas ou o ambiente Docker abaixo).
-Execute os comandos na pasta `nosql-lab`, onde está este README.
+É necessário ter Python 3.10 ou superior e MongoDB Atlas ou Docker com Docker Compose. O banco precisa funcionar como **replica set**, pois o projeto utiliza transações.
+
+### 1. Baixar o projeto e instalar as dependências
 
 ```bash
+git clone https://github.com/yurimyll/nosql-lab.git
+cd nosql-lab
 python -m venv .venv
 ```
 
-Ative o ambiente:
+Ative o ambiente conforme seu sistema:
 
 ```bash
-# Linux/macOS
+# Linux ou macOS
 source .venv/bin/activate
 
-# Windows PowerShell (alternativa ao comando acima)
+# Windows PowerShell
 .venv\Scripts\Activate.ps1
 ```
 
-Instale e configure:
+Depois instale as dependências:
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Copie `.env.example` para `.env` e ajuste `MONGO_URI` e `MONGO_DB`.
-No Linux/macOS: `cp .env.example .env`. No PowerShell:
-`Copy-Item .env.example .env`. Variáveis já definidas no ambiente têm prioridade.
-O arquivo `.env` é ignorado pelo Git.
+### 2. Configurar o banco
 
-### Opção A: MongoDB local com Docker
-
-Com Docker e Docker Compose instalados e iniciados:
-
-```bash
-docker compose up -d --wait
-```
-
-O healthcheck inicia automaticamente o replica set `rs0` e aguarda o primário.
-O MongoDB fica disponível apenas em `127.0.0.1:27017`; os dados persistem em volume.
-Use os valores de `.env.example`:
+Copie o arquivo `.env.example` para um novo arquivo chamado `.env`. Para usar o MongoDB local, mantenha:
 
 ```dotenv
 MONGO_URI=mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
 MONGO_DB=aprenda_mais
 ```
 
-Para parar preservando os dados: `docker compose down`.
-O ambiente local é destinado à demonstração acadêmica.
+Com o Docker iniciado, execute:
 
-### Opção B: MongoDB Atlas
+```bash
+docker compose up -d --wait
+```
 
-Crie um cluster, um usuário de banco com permissão `readWrite` no banco do projeto
-e permita o seu IP na configuração de rede. Copie a URI de conexão Python para
-`MONGO_URI` e defina `MONGO_DB=aprenda_mais`. Substitua usuário e senha pelos seus
-valores, usando percent-encoding se a senha contiver caracteres especiais.
-O Atlas já fornece a topologia necessária para as transações.
+Esse comando inicia o MongoDB e configura o replica set automaticamente. Para parar o banco preservando os dados, use `docker compose down`.
 
-### Carga e demonstração
+Se preferir o **MongoDB Atlas**, crie um cluster e um usuário com permissão `readWrite`, libere seu IP e coloque a URI de conexão em `MONGO_URI`. Mantenha `MONGO_DB=aprenda_mais`. Nesse caso, não é necessário executar o Docker.
+
+### 3. Carregar os dados e abrir o menu
 
 ```bash
 python -m mongo_cursos.seed
@@ -71,245 +57,76 @@ python -m mongo_cursos.seed
 python -m mongo_cursos.main
 ```
 
-Em banco vazio, a primeira carga imprime:
+Em um banco vazio, a primeira carga insere **30 cursos em 5 categorias, 10 alunos e 30 matrículas**. A segunda não insere novos documentos, demonstrando que a carga é idempotente. Os dados são fictícios, gerados com `random` e inseridos com `insert_many`.
 
-```text
-Novos documentos: {'cursos': 30, 'alunos': 10, 'matriculas': 30}
-OK: preço negativo rejeitado pelo MongoDB (código 121).
-```
+O menu permite buscar cursos, listar alunos e matrículas, matricular aluno, atualizar progresso, avaliar, adicionar módulos, remover aluno e consultar os três relatórios. Os IDs necessários aparecem nas listagens. A busca aceita, por exemplo, categoria `Dados` e tag `python`.
 
-A segunda imprime zero novos documentos em todas as coleções. A carga não apaga
-dados existentes nem sobrescreve progresso, notas, módulos, preços ou vagas já
-alterados. Use um banco vazio para reproduzir exatamente as quantidades iniciais.
-Se houver dados manuais conflitantes com os e-mails ou IDs da carga, a transação
-é abortada e o erro deve ser corrigido antes de repetir a execução.
+## Modelagem e justificativas
 
-Para demonstrar separadamente a rejeição do preço negativo:
+O projeto utiliza três coleções:
+
+- **`cursos`:** título, categoria, carga horária, preço, vagas disponíveis, tags, instrutor e módulos ordenados. O instrutor fica embutido porque seus dados são pequenos e aparecem junto do curso. Os módulos, com título e aulas, também ficam embutidos porque pertencem ao curso e normalmente são consultados na mesma leitura. Isso evita consultas adicionais para exibir a página do curso.
+- **`alunos`:** nome, e-mail único e data de cadastro. Ficam em coleção própria porque um aluno pode participar de vários cursos, evitando repetir seus dados em cada matrícula.
+- **`matriculas`:** referências `aluno_id` e `curso_id`, data, progresso, situação de conclusão e avaliação. Ficam separadas porque representam uma relação muitos-para-muitos, crescem ao longo do tempo e são atualizadas independentemente dos cursos. As referências usam `ObjectId`.
+
+O MongoDB limita cada documento a **16 MiB**, geralmente citado como 16 MB. Por isso, o curso embute apenas informações de tamanho controlado. Caso os módulos cresçam demais, devem ser separados em outra coleção. Arquivos grandes, como vídeos, devem ser armazenados fora do documento, mantendo apenas seus links.
+
+### Em que situação embutir as matrículas dentro do documento do curso seria um erro de modelagem?
+
+Quando o curso tiver muitas matrículas e essa quantidade puder crescer sem limite. O documento pode ultrapassar 16 MiB, concentrar muitas atualizações de progresso e carregar dados desnecessários ao exibir o curso. Também fica mais difícil consultar todas as matrículas de um aluno. Uma coleção separada permite consultar e atualizar as matrículas sem carregar o documento inteiro do curso.
+
+## Funcionalidades solicitadas
+
+| Arquivo | Implementação |
+| --- | --- |
+| `conexao.py` | Função `obter_banco()` que lê `MONGO_URI` e `MONGO_DB` e utiliza `MongoClient`. |
+| `validacao.py` | Validação dos dados no MongoDB e criação dos índices únicos. |
+| `seed.py` | Carga inicial com `random`, `insert_many` e execução sem duplicar dados. |
+| `repositorio.py` | Busca, inclusão de módulo, atualização de progresso, remoção de aluno, matrícula e avaliação. |
+| `main.py` | Menu de terminal para demonstrar as operações. |
+| `relatorios.py` | Três relatórios feitos com agregações. |
+
+No CRUD:
+
+- `buscar_cursos(categoria=None, preco_max=None, tag=None)` combina filtros opcionais e usa uma projeção que não retorna os módulos.
+- `adicionar_modulo(curso_id, modulo)` utiliza `$push` e mantém os módulos ordenados.
+- `atualizar_progresso(matricula_id, progresso)` utiliza `$set` e marca `concluida: true` ao chegar a 100.
+- `remover_aluno(aluno_id)` remove o aluno e suas matrículas e devolve as vagas dos cursos.
+
+## Validação e regras de negócio
+
+A coleção `cursos` exige `titulo`, `categoria`, `preco >= 0`, `vagas >= 0` e `modulos` como array, além da estrutura dos demais campos do curso.
+
+O e-mail do aluno tem índice único. Outro índice único no par `(aluno_id, curso_id)` impede matrícula duplicada. A matrícula só é aceita se o aluno e o curso existirem e houver vaga disponível. A reserva da vaga e a criação da matrícula ocorrem na mesma transação.
+
+O progresso deve ficar entre 0 e 100. A avaliação deve ser uma nota inteira de 1 a 5 e só pode ser registrada após a conclusão. Se o progresso voltar para menos de 100, a matrícula deixa de estar concluída e a avaliação é removida.
+
+### Demonstração de preço negativo rejeitado
+
+Depois da carga inicial, execute:
 
 ```bash
 python -m mongo_cursos.validacao
 ```
 
-Um curso válido é copiado com novo `_id` e `preco=-10.0`. O MongoDB deve rejeitar
-o `insert_one` com código **121**, sem criar documento. Outros erros são propagados
-para não serem confundidos com rejeição por validação.
-
-## 2. Estrutura
+O script tenta inserir um curso com preço negativo e confirma a rejeição pelo servidor:
 
 ```text
-nosql-lab/
-  mongo_cursos/
-    __init__.py
-    conexao.py       # obter_banco(), MONGO_URI, MONGO_DB, MongoClient
-    validacao.py     # $jsonSchema, índices, demonstração de rejeição
-    seed.py          # random, insert_many e idempotência
-    repositorio.py   # CRUD, matrícula, avaliação e transações
-    relatorios.py    # três pipelines de agregação
-    main.py          # menu de terminal
-  tests/
-    test_integracao.py
-  .env.example
-  .gitignore
-  compose.yaml
-  pytest.ini
-  requirements.txt
-  requirements-dev.txt
-  README.md
+OK: preço negativo rejeitado pelo MongoDB (código 121).
 ```
 
-## 3. Modelagem: embutir ou referenciar
+Essa demonstração também acontece ao executar `seed.py` e está disponível no menu.
 
-### Coleção `cursos`
+## Relatórios
 
-Cada documento tem `titulo`, `categoria`, `carga_horaria`, `preco`, `vagas`, `tags`,
-`instrutor` e `modulos`. A carga também mostra atributos opcionais como
-`certificado` e `pre_requisitos`.
+Como o enunciado não define quais são os três relatórios, foram implementados:
 
-O **instrutor fica embutido**, conforme o enunciado: nome e e-mail são pequenos e
-normalmente aparecem junto do curso. A leitura da página obtém essas informações
-sem consultar outra coleção. A contrapartida é repetir o instrutor em vários
-cursos: uma alteração global de e-mail exigiria atualizar as cópias. Em um sistema
-com perfil de instrutor independente e alterações frequentes, uma referência
-seria uma alternativa a avaliar.
+1. **Cursos por categoria:** quantidade, preço médio e vagas disponíveis.
+2. **Matrículas por curso:** total de matrículas, conclusões e progresso médio.
+3. **Avaliações por curso:** quantidade de avaliações e média das notas.
 
-Os **módulos ficam embutidos** porque pertencem ao curso, têm quantidade limitada
-no cenário e são lidos junto com sua estrutura. Cada módulo possui `ordem`,
-`titulo` e um array `aulas`. O array é criado em ordem crescente; o CRUD acrescenta
-módulos com `$push`, `$each` e `$sort` e impede repetir a mesma ordem. Assim, o curso
-é obtido com uma leitura e uma alteração de módulo ocorre atomicamente no documento.
+Os relatórios podem ser exibidos pelas opções 7, 8 e 9 do menu. Cursos sem avaliação aparecem com média `null`.
 
-O documento BSON deve permanecer abaixo de **16 MiB** (limite usualmente chamado
-de 16 MB). Vídeos, PDFs e outros arquivos grandes devem ficar em armazenamento
-de arquivos; no documento caberiam seus links. Se a quantidade de módulos/aulas
-crescesse sem limite ou seus conteúdos se tornassem grandes, seria necessário
-separá-los em outra coleção e paginar as leituras. A validação permite atributos
-extras, mas exige e tipa os campos essenciais.
+## Referência
 
-`vagas` representa **vagas ainda disponíveis**, não a capacidade total. Cada
-matrícula reduz esse valor em 1; a exclusão da matrícula durante a remoção de um
-aluno devolve a vaga. A conclusão, isoladamente, não libera uma vaga nesta regra.
-O preço usa número com duas casas na carga acadêmica; um sistema financeiro real
-pode preferir `Decimal128` ou centavos inteiros para cálculos monetários exatos.
-
-### Coleção `alunos`
-
-Contém `nome`, `email` e `data_cadastro` (data BSON em UTC). O aluno é uma entidade
-independente, compartilhada por várias matrículas. Referenciá-lo evita copiar seu
-perfil em cada curso. Um índice único em `email` impede duplicatas. Os e-mails da
-carga já são minúsculos; o índice usa igualdade exata, sem normalização automática.
-`versao_matriculas` é um contador interno usado para coordenar transações
-concorrentes de matrícula e remoção do mesmo aluno.
-
-### Coleção `matriculas`
-
-Cada documento referencia `aluno_id` e `curso_id` como `ObjectId` e registra `data`,
-`progresso`, `concluida` e, após avaliação, `avaliacao`. A matrícula representa uma
-relação muitos-para-muitos com dados próprios e evolução independente. Mantê-la
-separada permite buscar o histórico de um aluno e gerar relatórios sem carregar
-todos os participantes de um curso. Um índice composto único em
-`(aluno_id, curso_id)` impede a mesma inscrição duas vezes, inclusive fora do menu.
-
-O MongoDB não cria chaves estrangeiras entre coleções. A aplicação verifica as
-referências e usa transações para reservar a vaga e inserir a matrícula juntas.
-Uma atualização condicional exige `vagas > 0`; se alguma etapa falhar, tudo é
-desfeito. A remoção do aluno, das suas matrículas e a devolução de vagas também
-ocorrem em uma transação. As escritas no aluno coordenam uma remoção simultânea
-com uma nova matrícula. Escritas manuais que contornem o repositório ainda podem
-criar referências órfãs, pois JSON Schema não verifica outra coleção.
-
-### Resposta: quando embutir matrículas no curso seria um erro?
-
-Seria um erro quando um curso pudesse acumular milhares de matrículas e continuar
-crescendo, especialmente com atualizações frequentes de progresso. O array não
-teria tamanho limitado, poderia ultrapassar 16 MiB e concentraria muitas escritas
-no mesmo documento. Também encareceria a página do curso com dados que não são
-necessários à exibição do catálogo. Consultar todos os cursos de um aluno exigiria
-procurar dentro de arrays de vários cursos. Uma coleção própria permite crescimento,
-índices, paginação e atualização independente das matrículas.
-
-## 4. Validação e qualidade
-
-`preparar_banco()` cria as três coleções ou atualiza seus validadores com
-`collMod`, mantendo `validationLevel="strict"` e `validationAction="error"`.
-Isso exige um usuário com as permissões de criação/modificação de coleções e
-índices. Ao aplicar sobre banco preexistente, o MongoDB não saneia retroativamente
-documentos inválidos: esta atividade deve começar em banco vazio ou consistente.
-
-Os validadores exigem:
-
-- Curso: campos essenciais, `preco >= 0`, `vagas` inteiro não negativo, `modulos`
-  como array e estrutura dos módulos e do instrutor.
-- Aluno: nome, e-mail e data de cadastro.
-- Matrícula: referências, data, progresso entre 0 e 100, `concluida` booleano e
-  avaliação inteira entre 1 e 5 quando presente. Uma condição adicional permite
-  `concluida=true` somente com progresso 100 e impede avaliação antes da conclusão.
-
-O CRUD valida entradas e IDs. Ao reduzir o progresso de uma matrícula concluída,
-marca `concluida=false` e remove sua avaliação para manter a consistência. Uma
-matrícula concluída pode aguardar avaliação: o menu permite registrá-la depois.
-
-Além dos índices únicos, existem índices em `cursos(categoria, preco)`,
-`cursos(tags)` e `matriculas(curso_id)` para filtros e relatórios. Não há coleção
-extra para guardar o estado da carga: IDs determinísticos e consulta aos pares
-existentes garantem a idempotência, com geração por `random.Random(42)`.
-As inserções de cursos, alunos e matrículas usam `insert_many`. Somente novas
-matrículas consomem vagas e toda a carga roda em uma transação.
-
-## 5. CRUD e menu
-
-| Função | Comportamento |
-| --- | --- |
-| `buscar_cursos(categoria=None, preco_max=None, tag=None)` | Combina filtros opcionais e usa projeção `{"modulos": 0}`. |
-| `adicionar_modulo(curso_id, modulo)` | Acrescenta com `$push`, mantém ordem e rejeita ordem repetida. |
-| `atualizar_progresso(matricula_id, progresso)` | Usa `$set` e marca conclusão ao atingir 100. |
-| `remover_aluno(aluno_id)` | Exclui aluno e matrículas e restitui vagas em transação. |
-| `matricular_aluno(aluno_id, curso_id)` | Confere referências, duplicação e vagas, e inscreve atomicamente. |
-| `avaliar(matricula_id, nota)` | Registra nota inteira de 1 a 5 somente após conclusão. |
-
-Essas funções aceitam opcionalmente `banco=` para testes; sem ele utilizam
-`obter_banco()`. IDs podem ser `ObjectId` ou sua representação hexadecimal.
-
-O menu lista os IDs dos alunos, cursos e matrículas para facilitar as operações.
-As opções 1 a 6 permitem consultar, inscrever, atualizar e avaliar; 7 a 9 exibem
-relatórios; 10 adiciona módulos; 11 remove aluno; 12 demonstra a validação.
-A busca por categoria e tag usa igualdade exata, incluindo acentos e maiúsculas.
-Exemplo de categoria: `Dados`; exemplo de tag: `python`.
-
-## 6. Três relatórios
-
-O enunciado pede três relatórios, mas não especifica suas métricas. Foram adotados:
-
-1. **Cursos por categoria:** quantidade de cursos, preço médio e vagas disponíveis,
-   com `$group`, `$sum` e `$avg`.
-2. **Matrículas por curso:** total de matrículas, total de conclusões e progresso
-   médio, ordenados por quantidade de matrículas.
-3. **Avaliações por curso:** quantidade de avaliações e média das notas, ordenadas
-   por média e depois quantidade. Somente notas existentes entram na média.
-
-Os dois últimos usam `$lookup` com agregação na coleção de matrículas e também
-mostram cursos sem matrículas. Para curso sem avaliação, a média é `null`, pois
-zero seria uma nota inválida. O resumo dentro do `$lookup` evita embutir uma lista
-inteira de matrículas no resultado do relatório.
-
-## 7. Roteiro de apresentação
-
-1. Rode `seed` duas vezes e compare os novos documentos: 30/10/30 e depois 0/0/0.
-2. Observe a rejeição de preço negativo com código 121.
-3. Abra o menu; na opção 1 busque categoria `Dados`, preço máximo `500` e tag `python`.
-   O resultado não inclui módulos.
-4. Nas opções 2 e 3 consulte os IDs. Escolha um aluno e um curso para os quais não
-   exista matrícula e use a opção 4. Repita o par para observar a rejeição.
-5. Tente avaliar a nova matrícula antes de concluí-la. Depois altere seu progresso
-   para 100 na opção 5 e atribua uma nota de 1 a 5 na opção 6.
-6. Exiba os três relatórios nas opções 7, 8 e 9.
-7. Opcionalmente, adicione um módulo com ordem 20 e remova um aluno; a exclusão
-   remove suas matrículas e devolve as vagas correspondentes.
-
-## 8. Testes de integração
-
-Os testes usam MongoDB real, incluindo validação de servidor e concorrência na
-última vaga. Instale as dependências de desenvolvimento:
-
-```bash
-python -m pip install -r requirements-dev.txt
-```
-
-Com o replica set local em execução, no Linux/macOS:
-
-```bash
-MONGO_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' python -m pytest -q
-```
-
-No PowerShell:
-
-```powershell
-$env:MONGO_TEST_URI = 'mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
-python -m pytest -q
-```
-
-Cada teste cria e remove apenas um banco com prefixo `aprenda_teste_` e UUID
-aleatório. O usuário de teste precisa de permissão para esses bancos. Sem
-`MONGO_TEST_URI`, os testes ficam explicitamente ignorados, não simulam sucesso.
-Use uma instância de desenvolvimento.
-
-## 9. Repositório e entrega
-
-Link para entrega: [github.com/yurimyll/nosql-lab](https://github.com/yurimyll/nosql-lab).
-
-Para obter o projeto:
-
-```bash
-git clone https://github.com/yurimyll/nosql-lab.git
-cd nosql-lab
-```
-
-Depois siga a seção 1 para instalar as dependências, configurar o `.env`,
-iniciar o MongoDB e executar a carga e o menu. O repositório contém o código,
-as respostas de modelagem neste README e os testes de integração.
-
-## Referências
-
-- [Documentação do PyMongo](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/).
-- [Transações com PyMongo](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/transactions/).
-- [Índices únicos e validação de esquema](https://www.mongodb.com/docs/manual/tutorial/unique-indexes-schema-validation/).
-- [Limite do documento BSON](https://www.mongodb.com/docs/manual/core/document/).
+[Documentação do MongoDB e PyMongo](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/).
